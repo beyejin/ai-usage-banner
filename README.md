@@ -1,0 +1,95 @@
+# AI Usage Banner
+
+Codex와 Claude 구독 사용량을 한눈에 보는 macOS 메뉴바 앱입니다. 여러 계정을 각각 분리해 연결하고, 메뉴바에는 원하는 Codex 1개와 Claude 1개만 표시할 수 있습니다.
+
+![Popover preview](docs/preview.png)
+
+![Dual battery preview](docs/status-preview.png)
+
+## 주요 기능
+
+- Codex와 Claude 계정을 원하는 만큼 등록
+- 기본 프로필: Codex Pro·Plus·Go, Claude Pro 2개
+- 메뉴바 표시 계정을 서비스별로 하나씩 선택
+- 5시간·주간 잔여량과 초기화 시각 표시
+- 마지막 정상 데이터를 로컬에 보관해 일시적인 네트워크 오류에도 표시 유지
+- `Dual Battery`, `Minimal Text`, `Floating Strip` 테마
+- 한국어·영어 시스템 언어 대응
+- 네이티브 Swift/AppKit·SwiftUI, 외부 런타임 의존성 없음
+
+## 설치
+
+1. [Releases](https://github.com/beyejin/ai-usage-banner/releases)에서 Mac에 맞는 ZIP을 받습니다.
+2. 압축을 풀고 `AI Usage Banner.app`을 Applications 폴더로 옮깁니다.
+3. 앱을 열고 팝오버의 **설정**에서 각 계정의 **로그인**을 누릅니다.
+
+첫 실행 때 macOS가 개발자를 확인할 수 없다고 표시하면 Finder에서 앱을 Control-클릭한 뒤 **열기**를 선택하세요. 현재 릴리스는 무료 배포를 위한 ad-hoc 서명 빌드입니다.
+
+## 계정 분리 방식
+
+앱은 서비스별 CLI가 지원하는 별도 설정 디렉터리로 로그인 창을 엽니다.
+
+- Codex: 계정마다 별도 `CODEX_HOME`
+- Claude: 계정마다 별도 `CLAUDE_CONFIG_DIR`
+
+토큰이나 이메일은 `config.json`에 저장하지 않습니다. 계정 프로필에는 표시 이름, 예상 플랜, 로컬 설정 경로만 들어갑니다.
+
+기본 설정 파일:
+
+```text
+~/Library/Application Support/AIUsageBanner/config.json
+```
+
+## 개인정보와 네트워크
+
+- 대화 내용, 프롬프트, 프로젝트 파일을 읽거나 전송하지 않습니다.
+- Codex 인증은 각 프로필의 `auth.json`, Claude 인증은 각 프로필의 `.credentials.json` 또는 표준 macOS Keychain 항목에서 읽습니다.
+- 사용량 조회는 각 서비스의 OAuth 사용량 엔드포인트로 직접 전송됩니다.
+- 별도 분석 서버, 추적 SDK, 자체 백엔드가 없습니다.
+- 인증 토큰은 로그·캐시·Git 저장소에 기록하지 않습니다.
+
+사용량 엔드포인트는 공개 제품 API가 아니므로 서비스 변경 시 Provider 업데이트가 필요할 수 있습니다.
+
+## 개발
+
+요구 사항은 macOS 13 이상과 Swift 5.9 이상입니다.
+
+```bash
+swift build
+scripts/test.sh
+swift run AIUsageBanner --demo
+```
+
+설치용 앱 번들 만들기:
+
+```bash
+scripts/build-app.sh 0.1.0
+```
+
+## 확장하기
+
+핵심 데이터 계층은 `AIUsageKit`, macOS UI는 `AIUsageBanner` 타깃에 분리되어 있습니다.
+
+- 새 서비스: `UsageProvider`를 구현하고 `UsageCollector`에 등록
+- 새 테마: `BannerTheme`을 구현하고 `BannerThemeRegistry`에 등록
+- 새 계정: 설정 화면의 **추가** 또는 `config.json` 편집
+
+자세한 구조와 기여 절차는 [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요.
+
+## 참고한 프로젝트
+
+- [claude-codex-battery](https://github.com/dennykim123/claude-codex-battery) — 메뉴바 배터리 표현과 로컬 우선 개인정보 원칙
+- [ai-usage-widget](https://github.com/kimju1416/ai-usage-widget) — 항상 보이는 사용량 위젯과 장애 상태 UX
+- [CodexBar](https://github.com/steipete/CodexBar) — macOS 네이티브 사용량 앱의 Provider 구성
+
+구현 코드는 이 저장소의 목적에 맞게 새로 작성했습니다.
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+## English
+
+AI Usage Banner is an open-source macOS menu bar app for monitoring multiple Codex and Claude subscription accounts. Pick one account from each service for the menu bar, inspect every profile in the popover, and add providers or themes through small extension points. See the sections above for installation, privacy, and development details.
