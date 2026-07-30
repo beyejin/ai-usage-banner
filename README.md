@@ -23,7 +23,19 @@ Codex와 Claude 구독 사용량을 한눈에 보는 macOS 메뉴바 앱입니�
 2. 압축을 풀고 `AI Usage Banner.app`을 Applications 폴더로 옮깁니다.
 3. 앱을 열고 팝오버의 **설정**에서 각 계정의 **로그인**을 누릅니다.
 
-첫 실행 때 macOS가 개발자를 확인할 수 없다고 표시하면 Finder에서 앱을 Control-클릭한 뒤 **열기**를 선택하세요. 현재 릴리스는 무료 배포를 위한 ad-hoc 서명 빌드입니다.
+### macOS Gatekeeper 안내
+
+> [!IMPORTANT]
+> 현재 Release는 **ad-hoc 서명**되어 있지만 Apple Developer ID로 **공증(notarization)** 되지는 않았습니다. 따라서 인터넷에서 받은 앱을 처음 더블클릭하면 macOS가 `Apple은 악성 코드가 없음을 확인할 수 없습니다`라고 차단할 수 있습니다. 이는 코드 서명 손상이 아니라 배포자 공증이 없어서 표시되는 경고입니다.
+
+공식 [Releases](https://github.com/beyejin/ai-usage-banner/releases)에서 받은 앱이라면 다음 순서로 여세요.
+
+1. 경고창에서 **휴지통으로 이동** 대신 **완료**를 누릅니다.
+2. Applications 폴더에서 `AI Usage Banner.app`을 Control-클릭합니다.
+3. 메뉴의 **열기**를 선택하고, 다음 확인창에서도 **열기**를 누릅니다.
+4. **열기**가 나오지 않으면 `시스템 설정 → 개인정보 보호 및 보안`에서 차단된 앱의 **확인 없이 열기**를 선택합니다.
+
+출처를 확인하지 않은 앱에 `xattr`로 격리를 일괄 해제하는 방식은 권장하지 않습니다. 경고 없이 더블클릭으로 실행되는 공개 배포에는 유료 Apple Developer Program의 Developer ID 서명과 공증이 필요합니다.
 
 ## 계정 분리 방식
 
@@ -93,3 +105,7 @@ scripts/build-app.sh 0.1.0
 ## English
 
 AI Usage Banner is an open-source macOS menu bar app for monitoring multiple Codex and Claude subscription accounts. Pick one account from each service for the menu bar, inspect every profile in the popover, and add providers or themes through small extension points. See the sections above for installation, privacy, and development details.
+
+### Gatekeeper notice
+
+The current release is ad-hoc signed but not notarized with an Apple Developer ID. macOS may therefore block the first launch of a downloaded copy. Click **Done**, Control-click the app in Applications, choose **Open**, and confirm **Open** again. If that option is unavailable, use **System Settings → Privacy & Security → Open Anyway**. A warning-free public build requires Apple Developer Program signing and notarization.
