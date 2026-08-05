@@ -73,4 +73,32 @@ struct UsageParserTests {
             #expect(error as? UsageParsingError == .missingUsage)
         }
     }
+
+    @Test func claudePlanHistoryUsesLatestMatchingOrganization() throws {
+        let data = Data(#"""
+        {
+          "samples": [
+            {"org":"org-one","t":1000,"u":{"fh":12,"sd":34}},
+            {"org":"org-two","t":2000,"u":{"fh":99,"sd":99}},
+            {"org":"org-one","t":3000,"u":{"fh":56,"sd":78}}
+          ]
+        }
+        """#.utf8)
+
+        let sample = try #require(ClaudePlanUsageHistoryParser.parse(
+            data,
+            organizationID: "org-one"))
+
+        #expect(sample.usage.windows.first { $0.kind == .fiveHour }?.usedPercent == 56)
+        #expect(sample.usage.windows.first { $0.kind == .sevenDay }?.usedPercent == 78)
+        #expect(sample.observedAt == Date(timeIntervalSince1970: 3))
+    }
+
+    @Test func claudePlanHistoryRejectsUnknownOrganization() {
+        let data = Data(#"{"samples":[{"org":"org-one","t":1000,"u":{"fh":12}}]}"#.utf8)
+
+        let sample = ClaudePlanUsageHistoryParser.parse(data, organizationID: "org-missing")
+
+        #expect(sample == nil)
+    }
 }

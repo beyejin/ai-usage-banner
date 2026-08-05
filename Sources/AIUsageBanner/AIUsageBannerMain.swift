@@ -36,6 +36,20 @@ enum AIUsageBannerMain {
             return
         }
 
+        if let index = arguments.firstIndex(of: "--render-compact-status"),
+           arguments.indices.contains(index + 1) {
+            do {
+                _ = NSApplication.shared
+                let url = URL(fileURLWithPath: arguments[index + 1])
+                try PreviewRenderer.renderCompactStatus(to: url)
+                print(url.path)
+            } catch {
+                fputs("compact status preview failed: \(error)\n", stderr)
+                Foundation.exit(1)
+            }
+            return
+        }
+
         if arguments.contains("--dump") {
             do {
                 let configuration = try ConfigurationFile.load()

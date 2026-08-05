@@ -19,5 +19,8 @@ let package = Package(
         .testTarget(
             name: "AIUsageKitTests",
             dependencies: ["AIUsageKit"]),
+        .testTarget(
+            name: "AIUsageBannerTests",
+            dependencies: ["AIUsageBanner", "AIUsageKit"]),
     ]
 )

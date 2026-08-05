@@ -9,8 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private var timer: Timer?
-    private var settingsController: SettingsWindowController?
-    private var floatingController: FloatingStripController?
 
     init(demo: Bool = false) {
         state = AppState(demo: demo)
@@ -21,7 +19,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         configureStatusItem()
         configurePopover()
-        floatingController = FloatingStripController(state: state)
 
         state.onSnapshotChanged = { [weak self] in self?.renderStatus() }
         state.onConfigurationChanged = { [weak self] in
@@ -56,9 +53,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
         popover.animates = true
         popover.contentSize = NSSize(width: 430, height: 610)
+        let loginBinding = Binding<Bool>(
+            get: { [weak self] in self?.startsAtLogin ?? false },
+            set: { [weak self] value in self?.setStartsAtLogin(value) })
         popover.contentViewController = NSHostingController(rootView: DashboardView(
             state: state,
-            onSettings: { [weak self] in self?.showSettings() },
+            startsAtLogin: loginBinding,
             onQuit: { NSApp.terminate(nil) }))
     }
 
@@ -72,23 +72,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func renderStatus() {
-        let codex = state.selectedUsage(for: .codex)
-        let claude = state.selectedUsage(for: .claude)
+        let accounts = state.menuBarProfiles().map { profile in
+            MenuBarAccount(profile: profile, usage: state.usage(id: profile.id))
+        }
         let theme = BannerThemeRegistry.theme(for: state.configuration.theme)
-        let presentation = theme.presentation(codex: codex, claude: claude)
+        let presentation = theme.presentation(
+            accounts: accounts,
+            configuration: state.configuration)
         guard let button = statusItem.button else { return }
         button.title = presentation.title
         button.image = presentation.image
         button.imagePosition = presentation.image == nil ? .noImage : .imageOnly
         button.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-        button.toolTip = tooltip(codex: codex, claude: claude)
-        floatingController?.setVisible(presentation.showsFloatingStrip)
+        button.toolTip = tooltip(accounts: accounts)
     }
 
-    private func tooltip(codex: AccountUsage?, claude: AccountUsage?) -> String {
-        let codexText = codex?.weeklyRemaining.map { "\(Int($0.rounded()))%" } ?? "—"
-        let claudeText = claude?.weeklyRemaining.map { "\(Int($0.rounded()))%" } ?? "—"
-        return "Codex \(codexText) · Claude \(claudeText)"
+    private func tooltip(accounts: [MenuBarAccount]) -> String {
+        accounts.map { account in
+            let value = account.remainingPercent.map { "\(Int($0.rounded()))%" } ?? "—"
+            return "\(account.profile.displayName) \(value)"
+        }.joined(separator: " · ")
     }
 
     @objc private func togglePopover() {
@@ -104,17 +107,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         state.refresh()
-    }
-
-    private func showSettings() {
-        popover.performClose(nil)
-        if settingsController == nil {
-            let binding = Binding<Bool>(
-                get: { [weak self] in self?.startsAtLogin ?? false },
-                set: { [weak self] value in self?.setStartsAtLogin(value) })
-            settingsController = SettingsWindowController(state: state, loginBinding: binding)
-        }
-        settingsController?.show()
     }
 
     private var startsAtLogin: Bool {

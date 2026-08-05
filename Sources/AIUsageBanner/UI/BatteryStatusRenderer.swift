@@ -3,28 +3,28 @@ import AppKit
 
 enum BatteryStatusRenderer {
     static func render(
-        codex: AccountUsage?,
-        claude: AccountUsage?,
+        accounts: [MenuBarAccount],
         ink: NSColor = .black,
         isTemplate: Bool = true
     ) -> NSImage {
-        let items = [
-            (ServiceKind.codex.shortLabel, codex?.weeklyRemaining),
-            (ServiceKind.claude.shortLabel, claude?.weeklyRemaining),
-        ]
-        let size = NSSize(width: 126, height: 18)
+        let labels = MenuBarAccountLabeler.labels(for: accounts)
+        let items = zip(labels, accounts).map { label, account in
+            Item(label: label, remaining: account.remainingPercent, ink: ink)
+        }
+        let contentWidth = items.reduce(CGFloat.zero) { $0 + $1.width }
+            + CGFloat(max(0, items.count - 1)) * itemSpacing
+        let size = NSSize(width: max(18, horizontalPadding * 2 + contentWidth), height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
             ink.setFill()
-            var x: CGFloat = 1
+            var x = horizontalPadding
             for (index, item) in items.enumerated() {
-                drawLabel(item.0, at: NSPoint(x: x, y: 3), size: 11, ink: ink)
-                x += 12
-                drawBattery(remaining: item.1, at: NSPoint(x: x, y: 3))
-                x += 30
-                let value = item.1.map { "\(Int($0.rounded()))" } ?? "--"
-                drawLabel(value, at: NSPoint(x: x, y: 3), size: 10, ink: ink)
-                x += value == "--" ? 17 : 20
-                if index == 0 { x += 4 }
+                drawLabel(item.label, at: NSPoint(x: x, y: 3), size: 11, ink: ink)
+                x += item.labelWidth + labelSpacing
+                drawBattery(remaining: item.remaining, at: NSPoint(x: x, y: 3))
+                x += batteryWidth + valueSpacing
+                drawLabel(item.value, at: NSPoint(x: x, y: 3), size: 10, ink: ink)
+                x += item.valueWidth
+                if index < items.count - 1 { x += itemSpacing }
             }
             return rect.width > 0
         }
@@ -49,10 +49,39 @@ enum BatteryStatusRenderer {
     }
 
     private static func drawLabel(_ string: String, at point: NSPoint, size: CGFloat, ink: NSColor) {
-        let attributes: [NSAttributedString.Key: Any] = [
+        string.draw(at: point, withAttributes: attributes(size: size, ink: ink))
+    }
+
+    private static func attributes(size: CGFloat, ink: NSColor) -> [NSAttributedString.Key: Any] {
+        [
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold),
             .foregroundColor: ink,
         ]
-        string.draw(at: point, withAttributes: attributes)
+    }
+
+    private static let horizontalPadding: CGFloat = 1
+    private static let labelSpacing: CGFloat = 4
+    private static let batteryWidth: CGFloat = 26
+    private static let valueSpacing: CGFloat = 4
+    private static let itemSpacing: CGFloat = 7
+
+    private struct Item {
+        let label: String
+        let remaining: Double?
+        let value: String
+        let labelWidth: CGFloat
+        let valueWidth: CGFloat
+
+        init(label: String, remaining: Double?, ink: NSColor) {
+            self.label = label
+            self.remaining = remaining
+            value = remaining.map { "\(Int($0.rounded()))" } ?? "--"
+            labelWidth = ceil(label.size(withAttributes: attributes(size: 11, ink: ink)).width)
+            valueWidth = ceil(value.size(withAttributes: attributes(size: 10, ink: ink)).width)
+        }
+
+        var width: CGFloat {
+            labelWidth + labelSpacing + batteryWidth + valueSpacing + valueWidth
+        }
     }
 }

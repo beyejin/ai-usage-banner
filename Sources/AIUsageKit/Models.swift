@@ -155,7 +155,7 @@ public struct AccountProfile: Codable, Equatable, Hashable, Identifiable, Sendab
 public enum ThemeID: String, Codable, CaseIterable, Identifiable, Sendable {
     case dualBattery
     case minimalText
-    case floatingStrip
+    case compactBatteries
 
     public var id: String { rawValue }
 
@@ -163,7 +163,7 @@ public enum ThemeID: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .dualBattery: "Dual Battery"
         case .minimalText: "Minimal Text"
-        case .floatingStrip: "Floating Strip"
+        case .compactBatteries: "Compact Batteries"
         }
     }
 }
@@ -173,14 +173,18 @@ public struct AppConfiguration: Codable, Equatable, Sendable {
     public var accounts: [AccountProfile]
     public var selectedCodexID: String
     public var selectedClaudeID: String
+    public var menuBarAccountIDs: [String]
+    public var compactBatteryScale: Double
     public var theme: ThemeID
     public var refreshIntervalSeconds: TimeInterval
 
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = 4,
         accounts: [AccountProfile],
         selectedCodexID: String,
         selectedClaudeID: String,
+        menuBarAccountIDs: [String]? = nil,
+        compactBatteryScale: Double = 1.05,
         theme: ThemeID = .dualBattery,
         refreshIntervalSeconds: TimeInterval = 120
     ) {
@@ -188,13 +192,17 @@ public struct AppConfiguration: Codable, Equatable, Sendable {
         self.accounts = accounts
         self.selectedCodexID = selectedCodexID
         self.selectedClaudeID = selectedClaudeID
+        self.menuBarAccountIDs = menuBarAccountIDs ?? [selectedCodexID, selectedClaudeID]
+        self.compactBatteryScale = compactBatteryScale
         self.theme = theme
         self.refreshIntervalSeconds = refreshIntervalSeconds
         normalize()
     }
 
     public mutating func normalize() {
+        schemaVersion = max(4, schemaVersion)
         refreshIntervalSeconds = min(900, max(60, refreshIntervalSeconds))
+        compactBatteryScale = min(2, max(1.05, compactBatteryScale))
         let enabled = accounts.filter(\.isEnabled)
         if !enabled.contains(where: { $0.id == selectedCodexID && $0.service == .codex }),
            let first = enabled.first(where: { $0.service == .codex }) {
@@ -203,6 +211,92 @@ public struct AppConfiguration: Codable, Equatable, Sendable {
         if !enabled.contains(where: { $0.id == selectedClaudeID && $0.service == .claude }),
            let first = enabled.first(where: { $0.service == .claude }) {
             selectedClaudeID = first.id
+        }
+
+        let enabledIDs = Set(enabled.map(\.id))
+        var seen: Set<String> = []
+        menuBarAccountIDs = menuBarAccountIDs.filter {
+            enabledIDs.contains($0) && seen.insert($0).inserted
+        }
+        if menuBarAccountIDs.isEmpty {
+            menuBarAccountIDs = [selectedCodexID, selectedClaudeID].filter {
+                enabledIDs.contains($0) && seen.insert($0).inserted
+            }
+        }
+        if menuBarAccountIDs.isEmpty, let first = enabled.first {
+            menuBarAccountIDs = [first.id]
+        }
+
+        let visibleIDs = Set(menuBarAccountIDs)
+        menuBarAccountIDs = enabled.map(\.id).filter(visibleIDs.contains)
+    }
+
+    public var menuBarAccounts: [AccountProfile] {
+        let visibleIDs = Set(menuBarAccountIDs)
+        return accounts.filter { $0.isEnabled && visibleIDs.contains($0.id) }
+    }
+
+    public mutating func moveAccount(id: String, to targetID: String) {
+        guard id != targetID,
+              let source = accounts.firstIndex(where: { $0.id == id }),
+              let target = accounts.firstIndex(where: { $0.id == targetID }) else { return }
+        let profile = accounts.remove(at: source)
+        accounts.insert(profile, at: min(target, accounts.count))
+        normalize()
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case accounts
+        case selectedCodexID
+        case selectedClaudeID
+        case menuBarAccountIDs
+        case compactBatteryScale
+        case theme
+        case refreshIntervalSeconds
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        accounts = try container.decode([AccountProfile].self, forKey: .accounts)
+        selectedCodexID = try container.decode(String.self, forKey: .selectedCodexID)
+        selectedClaudeID = try container.decode(String.self, forKey: .selectedClaudeID)
+        menuBarAccountIDs = try container.decodeIfPresent(
+            [String].self,
+            forKey: .menuBarAccountIDs) ?? [selectedCodexID, selectedClaudeID]
+        compactBatteryScale = try container.decodeIfPresent(
+            Double.self,
+            forKey: .compactBatteryScale) ?? 1.05
+        let themeRawValue = try container.decodeIfPresent(String.self, forKey: .theme)
+        theme = themeRawValue.flatMap(ThemeID.init(rawValue:)) ?? .dualBattery
+        refreshIntervalSeconds = try container.decodeIfPresent(
+            TimeInterval.self,
+            forKey: .refreshIntervalSeconds) ?? 120
+        if schemaVersion < 4 {
+            migrateMenuBarOrderIntoAccountSlots()
+        }
+        normalize()
+    }
+
+    private mutating func migrateMenuBarOrderIntoAccountSlots() {
+        let accountIDs = Set(accounts.map(\.id))
+        var seen: Set<String> = []
+        let orderedVisibleIDs = menuBarAccountIDs.filter {
+            accountIDs.contains($0) && seen.insert($0).inserted
+        }
+        let visibleIDs = Set(orderedVisibleIDs)
+        let visibleIndices = accounts.indices.filter { visibleIDs.contains(accounts[$0].id) }
+        let profilesByID = accounts.reduce(into: [String: AccountProfile]()) { result, profile in
+            if result[profile.id] == nil {
+                result[profile.id] = profile
+            }
+        }
+
+        for (index, id) in zip(visibleIndices, orderedVisibleIDs) {
+            if let profile = profilesByID[id] {
+                accounts[index] = profile
+            }
         }
     }
 

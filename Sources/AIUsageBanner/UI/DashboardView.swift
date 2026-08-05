@@ -1,32 +1,28 @@
 import AIUsageKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct DashboardView: View {
     @ObservedObject var state: AppState
-    let onSettings: () -> Void
+    @Binding var startsAtLogin: Bool
     let onQuit: () -> Void
 
     @State private var alertMessage: String?
+    @State private var showsSettings = false
+    @State private var draggedAccountID: String?
+    @State private var dropTargetAccountID: String?
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().opacity(0.45)
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(state.configuration.accounts.filter(\.isEnabled)) { profile in
-                        AccountUsageCard(
-                            profile: profile,
-                            usage: state.usage(id: profile.id),
-                            isSelected: state.isSelected(profile.id),
-                            onLogin: { openLogin(profile) })
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+        Group {
+            if showsSettings {
+                SettingsView(
+                    state: state,
+                    startsAtLogin: $startsAtLogin,
+                    onLogin: openLogin,
+                    onBack: { showsSettings = false })
+            } else {
+                dashboard
             }
-            Divider().opacity(0.45)
-            footer
         }
         .frame(width: 430, height: 610)
         .background(.ultraThinMaterial)
@@ -38,6 +34,47 @@ struct DashboardView: View {
             Button(L10n.text("확인", "OK"), role: .cancel) {}
         } message: {
             Text(alertMessage ?? "")
+        }
+    }
+
+    private var dashboard: some View {
+        VStack(spacing: 0) {
+            header
+            Divider().opacity(0.45)
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(state.configuration.accounts.filter(\.isEnabled)) { profile in
+                        AccountUsageCard(
+                            profile: profile,
+                            usage: state.usage(id: profile.id),
+                            isMenuBarVisible: state.configuration.menuBarAccountIDs.contains(profile.id),
+                            canHideFromMenuBar: state.configuration.menuBarAccountIDs.count > 1,
+                            canDeleteAccount: state.configuration.accounts.filter(\.isEnabled).count > 1,
+                            isDropTarget: dropTargetAccountID == profile.id,
+                            onDragStarted: {
+                                draggedAccountID = profile.id
+                                return NSItemProvider(object: profile.id as NSString)
+                            },
+                            onMenuBarVisibilityChanged: {
+                                state.setMenuBarVisibility(id: profile.id, visible: $0)
+                            },
+                            onRename: { state.renameAccount(id: profile.id, to: $0) },
+                            onDelete: { state.removeAccount(id: profile.id) },
+                            onLogin: { openLogin(profile) })
+                            .onDrop(
+                                of: [UTType.text],
+                                delegate: AccountCardDropDelegate(
+                                    targetID: profile.id,
+                                    draggedID: $draggedAccountID,
+                                    dropTargetID: $dropTargetAccountID,
+                                    onMove: state.moveAccount))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+            Divider().opacity(0.45)
+            footer
         }
     }
 
@@ -58,6 +95,26 @@ struct DashboardView: View {
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
+
+            Menu {
+                Button {
+                    state.addAccount(service: .codex)
+                } label: {
+                    Label(L10n.text("Codex 계정", "Codex account"), systemImage: "plus")
+                }
+                Button {
+                    state.addAccount(service: .claude)
+                } label: {
+                    Label(L10n.text("Claude 계정", "Claude account"), systemImage: "plus")
+                }
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 15))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(L10n.text("계정 추가", "Add account"))
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
@@ -72,7 +129,9 @@ struct DashboardView: View {
             }
             .disabled(state.isRefreshing)
 
-            Button(action: onSettings) {
+            Button {
+                showsSettings = true
+            } label: {
                 Label(L10n.text("설정", "Settings"), systemImage: "gearshape")
             }
 
@@ -105,29 +164,62 @@ struct DashboardView: View {
 private struct AccountUsageCard: View {
     let profile: AccountProfile
     let usage: AccountUsage?
-    let isSelected: Bool
+    let isMenuBarVisible: Bool
+    let canHideFromMenuBar: Bool
+    let canDeleteAccount: Bool
+    let isDropTarget: Bool
+    let onDragStarted: () -> NSItemProvider
+    let onMenuBarVisibilityChanged: (Bool) -> Void
+    let onRename: (String) -> Void
+    let onDelete: () -> Void
     let onLogin: () -> Void
+
+    @State private var isRenaming = false
+    @State private var nameDraft = ""
+    @State private var isConfirmingDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 12, height: 22)
+                    .contentShape(Rectangle())
+                    .onDrag(onDragStarted)
+                    .help(L10n.text("드래그하여 순서 변경", "Drag to reorder"))
                 ServiceBadge(service: profile.service)
                 Text(profile.displayName)
                     .font(.system(size: 13, weight: .semibold))
-                if isSelected {
-                    Text(L10n.text("메뉴바", "MENU BAR"))
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(Color.orange)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.12), in: Capsule())
-                }
                 Spacer()
+                menuBarControl
                 if let plan = usage?.plan ?? nonEmpty(profile.expectedPlan) {
                     Text(plan.uppercased())
                         .font(.system(size: 9, weight: .medium, design: .rounded))
                         .foregroundStyle(.tertiary)
                 }
+                Menu {
+                    Button {
+                        nameDraft = profile.displayName
+                        isRenaming = true
+                    } label: {
+                        Label(L10n.text("이름 변경", "Rename"), systemImage: "pencil")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        isConfirmingDelete = true
+                    } label: {
+                        Label(L10n.text("계정 제거", "Remove account"), systemImage: "trash")
+                    }
+                    .disabled(!canDeleteAccount)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(width: 16, height: 16)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(L10n.text("계정 관리", "Manage account"))
             }
 
             if let usage, !usage.windows.isEmpty {
@@ -158,8 +250,44 @@ private struct AccountUsageCard: View {
                 .fill(Color(nsColor: .controlBackgroundColor).opacity(0.78)))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(isSelected ? 0.16 : 0.07), lineWidth: 1)
+                .strokeBorder(
+                    isDropTarget ? Color.accentColor : Color.primary.opacity(isMenuBarVisible ? 0.16 : 0.07),
+                    lineWidth: isDropTarget ? 2 : 1)
         }
+        .scaleEffect(isDropTarget ? 1.01 : 1)
+        .animation(.easeOut(duration: 0.12), value: isDropTarget)
+        .alert(L10n.text("이름 변경", "Rename account"), isPresented: $isRenaming) {
+            TextField(L10n.text("표시 이름", "Display name"), text: $nameDraft)
+            Button(L10n.text("취소", "Cancel"), role: .cancel) {}
+            Button(L10n.text("저장", "Save")) {
+                onRename(nameDraft)
+            }
+            .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text(L10n.text("이 화면과 메뉴바에 표시할 이름을 입력하세요.", "Enter the name shown here and in the menu bar."))
+        }
+        .confirmationDialog(
+            L10n.text("\(profile.displayName) 계정을 제거할까요?", "Remove \(profile.displayName)?"),
+            isPresented: $isConfirmingDelete,
+            titleVisibility: .visible) {
+            Button(L10n.text("계정 제거", "Remove account"), role: .destructive, action: onDelete)
+            Button(L10n.text("취소", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.text("앱 목록에서만 제거하며 로그인 파일은 삭제하지 않습니다.", "This only removes the profile from the app. Login files are kept."))
+        }
+    }
+
+    @ViewBuilder
+    private var menuBarControl: some View {
+        Toggle(
+            L10n.text("메뉴바", "Menu bar"),
+            isOn: Binding(
+                get: { isMenuBarVisible },
+                set: onMenuBarVisibilityChanged))
+            .toggleStyle(MenuBarToggleStyle())
+            .font(.system(size: 9, weight: .medium))
+            .disabled(isMenuBarVisible && !canHideFromMenuBar)
+            .help(L10n.text("메뉴바 표시 여부", "Show in menu bar"))
     }
 
     private func localizedStatus(_ message: String) -> String {
@@ -171,6 +299,61 @@ private struct AccountUsageCard: View {
 
     private func nonEmpty(_ value: String) -> String? {
         value.isEmpty ? nil : value
+    }
+}
+
+private struct AccountCardDropDelegate: DropDelegate {
+    let targetID: String
+    @Binding var draggedID: String?
+    @Binding var dropTargetID: String?
+    let onMove: (String, String) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        draggedID != nil
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard let draggedID, draggedID != targetID else { return }
+        dropTargetID = targetID
+        onMove(draggedID, targetID)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropTargetID == targetID {
+            dropTargetID = nil
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggedID = nil
+        dropTargetID = nil
+        return true
+    }
+}
+
+private struct MenuBarToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 5) {
+                configuration.label
+                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(configuration.isOn ? Color.orange : Color.primary.opacity(0.12))
+                    Circle()
+                        .fill(.white)
+                        .padding(2)
+                        .shadow(color: .black.opacity(0.16), radius: 1, y: 0.5)
+                }
+                .frame(width: 28, height: 16)
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 

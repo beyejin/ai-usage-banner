@@ -56,6 +56,40 @@ public enum ClaudeUsageResponseParser {
     }
 }
 
+struct ClaudePlanUsageSample: Equatable, Sendable {
+    let usage: ParsedUsage
+    let observedAt: Date
+}
+
+enum ClaudePlanUsageHistoryParser {
+    static func parse(_ data: Data, organizationID: String) -> ClaudePlanUsageSample? {
+        guard !organizationID.isEmpty,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let samples = root["samples"] as? [[String: Any]],
+              let sample = samples.reversed().first(where: {
+                  $0["org"] as? String == organizationID
+              }),
+              let values = sample["u"] as? [String: Any],
+              let timestamp = number(sample["t"]) else {
+            return nil
+        }
+
+        let fields: [(String, UsageWindowKind)] = [
+            ("fh", .fiveHour),
+            ("sd", .sevenDay),
+        ]
+        let windows = fields.compactMap { key, kind -> UsageWindow? in
+            guard let used = number(values[key]) else { return nil }
+            return UsageWindow(kind: kind, usedPercent: used, resetsAt: nil)
+        }
+        guard !windows.isEmpty else { return nil }
+
+        return ClaudePlanUsageSample(
+            usage: ParsedUsage(plan: nil, windows: windows),
+            observedAt: Date(timeIntervalSince1970: timestamp / 1_000))
+    }
+}
+
 enum CodexSessionLogParser {
     static func parseLatest(in text: String) -> ParsedUsage? {
         for line in text.split(separator: "\n").reversed() where line.contains("rate_limits") {

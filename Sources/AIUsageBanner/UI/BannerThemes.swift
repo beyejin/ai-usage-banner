@@ -4,12 +4,43 @@ import AppKit
 struct StatusPresentation {
     let title: String
     let image: NSImage?
-    let showsFloatingStrip: Bool
+}
+
+struct MenuBarAccount {
+    let profile: AccountProfile
+    let usage: AccountUsage?
+
+    var remainingPercent: Double? {
+        switch profile.service {
+        case .codex:
+            usage?.weeklyRemaining
+        case .claude:
+            usage?.sessionRemaining
+        }
+    }
+}
+
+enum MenuBarAccountLabeler {
+    static func labels(for accounts: [MenuBarAccount]) -> [String] {
+        let totals = Dictionary(grouping: accounts, by: { $0.profile.service }).mapValues(\.count)
+        var seen: [ServiceKind: Int] = [:]
+
+        return accounts.map { account in
+            let service = account.profile.service
+            seen[service, default: 0] += 1
+            let label = service.shortLabel
+            guard totals[service, default: 0] > 1 else { return label }
+            return "\(label)\(seen[service, default: 0])"
+        }
+    }
 }
 
 protocol BannerTheme {
     var id: ThemeID { get }
-    func presentation(codex: AccountUsage?, claude: AccountUsage?) -> StatusPresentation
+    func presentation(
+        accounts: [MenuBarAccount],
+        configuration: AppConfiguration
+    ) -> StatusPresentation
 }
 
 enum BannerThemeRegistry {
@@ -17,7 +48,7 @@ enum BannerThemeRegistry {
         switch id {
         case .dualBattery: DualBatteryTheme()
         case .minimalText: MinimalTextTheme()
-        case .floatingStrip: FloatingStripTheme()
+        case .compactBatteries: CompactBatteriesTheme()
         }
     }
 }
@@ -25,33 +56,45 @@ enum BannerThemeRegistry {
 private struct DualBatteryTheme: BannerTheme {
     let id = ThemeID.dualBattery
 
-    func presentation(codex: AccountUsage?, claude: AccountUsage?) -> StatusPresentation {
+    func presentation(
+        accounts: [MenuBarAccount],
+        configuration: AppConfiguration
+    ) -> StatusPresentation {
         StatusPresentation(
             title: "",
-            image: BatteryStatusRenderer.render(codex: codex, claude: claude),
-            showsFloatingStrip: false)
+            image: BatteryStatusRenderer.render(accounts: accounts))
     }
 }
 
 private struct MinimalTextTheme: BannerTheme {
     let id = ThemeID.minimalText
 
-    func presentation(codex: AccountUsage?, claude: AccountUsage?) -> StatusPresentation {
-        StatusPresentation(
-            title: "X \(format(codex?.weeklyRemaining)) · C \(format(claude?.weeklyRemaining))",
-            image: nil,
-            showsFloatingStrip: false)
+    func presentation(
+        accounts: [MenuBarAccount],
+        configuration: AppConfiguration
+    ) -> StatusPresentation {
+        let labels = MenuBarAccountLabeler.labels(for: accounts)
+        let title = zip(labels, accounts).map { label, account in
+            "\(label) \(format(account.remainingPercent))"
+        }.joined(separator: " · ")
+        return StatusPresentation(
+            title: title,
+            image: nil)
     }
 }
 
-private struct FloatingStripTheme: BannerTheme {
-    let id = ThemeID.floatingStrip
+private struct CompactBatteriesTheme: BannerTheme {
+    let id = ThemeID.compactBatteries
 
-    func presentation(codex: AccountUsage?, claude: AccountUsage?) -> StatusPresentation {
+    func presentation(
+        accounts: [MenuBarAccount],
+        configuration: AppConfiguration
+    ) -> StatusPresentation {
         StatusPresentation(
-            title: "X \(format(codex?.weeklyRemaining)) · C \(format(claude?.weeklyRemaining))",
-            image: nil,
-            showsFloatingStrip: true)
+            title: "",
+            image: CompactBatteryStatusRenderer.render(
+                accounts: accounts,
+                scale: CGFloat(configuration.compactBatteryScale)))
     }
 }
 

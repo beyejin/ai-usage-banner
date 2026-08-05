@@ -78,8 +78,31 @@ final class AppState: ObservableObject {
         return usage(id: id)
     }
 
-    func isSelected(_ id: String) -> Bool {
-        configuration.selectedCodexID == id || configuration.selectedClaudeID == id
+    func menuBarProfiles() -> [AccountProfile] {
+        configuration.menuBarAccounts
+    }
+
+    func setMenuBarVisibility(id: String, visible: Bool) {
+        guard configuration.accounts.contains(where: { $0.id == id && $0.isEnabled }) else {
+            return
+        }
+        var updated = configuration
+        var ids = updated.menuBarAccountIDs
+        if visible {
+            if !ids.contains(id) { ids.append(id) }
+        } else {
+            guard ids.count > 1 else { return }
+            ids.removeAll { $0 == id }
+        }
+        updated.menuBarAccountIDs = ids
+        updated.normalize()
+        configuration = updated
+    }
+
+    func moveAccount(id: String, to targetID: String) {
+        var updated = configuration
+        updated.moveAccount(id: id, to: targetID)
+        configuration = updated
     }
 
     func addAccount(service: ServiceKind) {
@@ -98,9 +121,21 @@ final class AppState: ObservableObject {
         configuration.normalize()
     }
 
+    func renameAccount(id: String, to displayName: String) {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = configuration.accounts.firstIndex(where: { $0.id == id }),
+              configuration.accounts[index].displayName != trimmed else { return }
+        var updated = configuration
+        updated.accounts[index].displayName = trimmed
+        configuration = updated
+    }
+
     func removeAccount(id: String) {
-        configuration.accounts.removeAll { $0.id == id }
-        configuration.normalize()
+        var updated = configuration
+        updated.accounts.removeAll { $0.id == id }
+        updated.normalize()
+        configuration = updated
     }
 
     func normalizeConfiguration() {

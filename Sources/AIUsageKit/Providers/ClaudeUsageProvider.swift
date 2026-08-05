@@ -3,12 +3,20 @@ import Security
 
 public struct ClaudeUsageProvider: UsageProvider {
     public let service = ServiceKind.claude
+    private let planUsageHistoryURL: URL
 
-    public init() {}
+    public init() {
+        planUsageHistoryURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Claude/plan-usage-history.json")
+    }
+
+    init(planUsageHistoryURL: URL) {
+        self.planUsageHistoryURL = planUsageHistoryURL
+    }
 
     public func fetchUsage(for profile: AccountProfile) async -> AccountUsage {
         guard let token = readAccessToken(for: profile) else {
-            return .unavailable(
+            return fallback(
                 profile: profile,
                 status: .loginRequired(ProviderMessage.loginRequired(.claude)))
         }
@@ -22,15 +30,17 @@ public struct ClaudeUsageProvider: UsageProvider {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
-                return .unavailable(profile: profile, status: .unavailable(ProviderMessage.requestFailed(.claude)))
+                return fallback(profile: profile, status: .unavailable(ProviderMessage.requestFailed(.claude)))
             }
             if http.statusCode == 401 || http.statusCode == 403 {
-                return .unavailable(
+                return fallback(
                     profile: profile,
                     status: .loginRequired(ProviderMessage.loginRequired(.claude)))
             }
             guard (200..<300).contains(http.statusCode) else {
-                return .unavailable(profile: profile, status: .unavailable("Claude returned HTTP \(http.statusCode)"))
+                return fallback(
+                    profile: profile,
+                    status: .unavailable("Claude returned HTTP \(http.statusCode)"))
             }
             let parsed = try ClaudeUsageResponseParser.parse(data)
             return AccountUsage(
@@ -42,7 +52,7 @@ public struct ClaudeUsageProvider: UsageProvider {
                 observedAt: Date(),
                 status: .ready)
         } catch {
-            return .unavailable(profile: profile, status: .unavailable(ProviderMessage.requestFailed(.claude)))
+            return fallback(profile: profile, status: .unavailable(ProviderMessage.requestFailed(.claude)))
         }
     }
 
@@ -78,5 +88,46 @@ public struct ClaudeUsageProvider: UsageProvider {
             return nil
         }
         return token
+    }
+
+    private func fallback(
+        profile: AccountProfile,
+        status: ConnectionStatus
+    ) -> AccountUsage {
+        guard let organizationID = organizationID(for: profile),
+              let data = try? Data(contentsOf: planUsageHistoryURL),
+              let sample = ClaudePlanUsageHistoryParser.parse(
+                  data,
+                  organizationID: organizationID) else {
+            return .unavailable(profile: profile, status: status)
+        }
+
+        let message: String
+        if case .loginRequired = status {
+            message = "Using local Claude usage history"
+        } else {
+            message = status.message ?? "Using local Claude usage history"
+        }
+
+        return AccountUsage(
+            id: profile.id,
+            service: profile.service,
+            displayName: profile.displayName,
+            plan: profile.expectedPlan.isEmpty ? nil : profile.expectedPlan,
+            windows: sample.usage.windows,
+            observedAt: sample.observedAt,
+            status: .cached(message))
+    }
+
+    private func organizationID(for profile: AccountProfile) -> String? {
+        let stateURL = profile.directoryURL.appendingPathComponent(".claude.json")
+        guard let data = try? Data(contentsOf: stateURL),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let oauth = root["oauthAccount"] as? [String: Any],
+              let organizationID = oauth["organizationUuid"] as? String,
+              !organizationID.isEmpty else {
+            return nil
+        }
+        return organizationID
     }
 }
