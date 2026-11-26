@@ -29,14 +29,10 @@ struct SettingsView: View {
 
                     settingsCard {
                         settingLabel(L10n.text("디자인", "Appearance"))
-                        Picker(L10n.text("테마", "Theme"), selection: $state.configuration.theme) {
-                            ForEach(ThemeID.allCases) { theme in
-                                Text(theme.displayName).tag(theme)
-                            }
+                        ViewThatFits(in: .horizontal) {
+                            themePicker.pickerStyle(.segmented).controlSize(.small)
+                            themePicker.pickerStyle(.menu)
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .accessibilityLabel(Text(L10n.text("테마", "Theme")))
 
                         Toggle(L10n.text("로그인할 때 자동 실행", "Start at login"), isOn: $startsAtLogin)
 
@@ -90,6 +86,16 @@ struct SettingsView: View {
                 .padding(16)
             }
         }
+    }
+
+    private var themePicker: some View {
+        Picker(L10n.text("테마", "Theme"), selection: $state.configuration.theme) {
+            ForEach(ThemeID.allCases) { theme in
+                Text(theme.displayName).tag(theme)
+            }
+        }
+        .labelsHidden()
+        .accessibilityLabel(Text(L10n.text("테마", "Theme")))
     }
 
     @ViewBuilder
